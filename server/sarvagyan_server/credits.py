@@ -102,7 +102,7 @@ class SilenceGate:
     while a translation plays) count as silence and never open the gate.
     """
 
-    def __init__(self, preroll: int = 10, hangover: int = 25, min_rms: float = 320.0, ratio: float = 3.0) -> None:
+    def __init__(self, preroll: int = 12, hangover: int = 25, min_rms: float = 180.0, ratio: float = 3.0) -> None:
         self.pre: deque[bytes] = deque(maxlen=preroll)
         self.hangover = hangover
         self.min_rms = min_rms

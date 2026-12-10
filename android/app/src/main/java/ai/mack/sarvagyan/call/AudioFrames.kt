@@ -109,9 +109,9 @@ class MicPipeline(
     private val gate: EchoGate,
     private val clock: () -> Long,
     var noiseReduction: Boolean = true,
-    private val energyThreshold: Double = 350.0,
-    private val minSpeechMs: Long = 200L,
-    private val hangoverMs: Long = 350L,
+    private val energyThreshold: Double = 120.0,
+    private val minSpeechMs: Long = 0L,
+    private val hangoverMs: Long = 500L,
     private val send: (ByteArray) -> Unit,
 ) {
     @Volatile var muted = false

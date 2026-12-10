@@ -93,5 +93,23 @@ class AudioFramesTest {
         mic.onSamples(Pcm.shortsToBytes(stereo), 48_000, 2)
         // 96 ms at 16 kHz = 1536 samples = 3072 bytes = 3 frames
         assertEquals(3, sent.size)
+        assertTrue("speech onset is not clipped to zeroes", sent.all { f -> f.any { it != 0.toByte() } })
+    }
+
+    @Test
+    fun micPipelineDoesNotClipFirstWordWhenNoiseReductionIsOn() {
+        val sent = mutableListOf<ByteArray>()
+        var now = 100L
+        val mic = MicPipeline(EchoGate(0), { now }, noiseReduction = true) { sent += it }
+        val speech = Pcm.shortsToBytes(tone(16_000, 64)) // 64 ms = 2 frames, well under old 200 ms gate
+        mic.onSamples(speech, 16_000, 1)
+        assertEquals(2, sent.size)
+        assertTrue("first frames of short speech must contain audio", sent[0].any { it != 0.toByte() } && sent[1].any { it != 0.toByte() })
+
+        // Quiet room floor after speech stays silent once hangover expires
+        now += 600L
+        mic.onSamples(ByteArray(2048), 16_000, 1)
+        assertEquals(4, sent.size)
+        assertTrue("post-hangover silence stays zeroed", sent[2].all { it == 0.toByte() } && sent[3].all { it == 0.toByte() })
     }
 }
