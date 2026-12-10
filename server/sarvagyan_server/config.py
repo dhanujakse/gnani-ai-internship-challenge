@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     gnani_api_key: SecretStr = SecretStr("")
     gnani_stt_url: str = "wss://api.vachana.ai/stt/v3/stream"
     gnani_tts_url: str = "wss://api.vachana.ai/api/v1/tts"
+    gnani_translate_url: str = "https://api.vachana.ai/api/v1/translate"
+    gnani_translate_style: str = "spoken"
     stt_model: str = "prisma-v3.0"  # measured faster than v2.5 on streaming, supports indic-auto
     tts_model: str = "timbre-v2.5"
     mymemory_email: str = ""

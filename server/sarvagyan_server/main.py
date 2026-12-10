@@ -47,6 +47,7 @@ from sarvagyan_server.db import Database
 from sarvagyan_server.languages import catalog, get_language
 from sarvagyan_server.providers.gnani_stt import GnaniRecognizer
 from sarvagyan_server.providers.base import ProviderError
+from sarvagyan_server.providers.gnani_translate import GnaniTranslator
 from sarvagyan_server.providers.gnani_tts import GnaniSynthesizer
 from sarvagyan_server.providers.llm_translate import LlmTranslator
 from sarvagyan_server.providers.mymemory import MyMemoryTranslator
@@ -66,12 +67,20 @@ WS_PROTOCOL = "sarvagyan.v1"  # browsers can't set headers on a WebSocket: they 
 
 
 def make_translator(settings: Settings):
-    """The LLM translator when a key is set (MyMemory/Google as its fallback), otherwise MyMemory/Google alone."""
-    free = MyMemoryTranslator(settings.mymemory_email)
-    key = settings.translate_llm_key.get_secret_value().strip()
-    if not key:
-        return free
-    return LlmTranslator(settings.translate_llm_url, key, settings.translate_llm_model, free)
+    """Gnani Translate when GNANI_API_KEY is set, falling back to LLM (if configured) and MyMemory/Google."""
+    fallback: Any = MyMemoryTranslator(settings.mymemory_email)
+    llm_key = settings.translate_llm_key.get_secret_value().strip()
+    if llm_key:
+        fallback = LlmTranslator(settings.translate_llm_url, llm_key, settings.translate_llm_model, fallback)
+    gnani_key = settings.gnani_api_key.get_secret_value().strip()
+    if gnani_key:
+        return GnaniTranslator(
+            gnani_key,
+            settings.gnani_translate_url,
+            fallback=fallback,
+            style=settings.gnani_translate_style,
+        )
+    return fallback
 
 
 def ws_credentials(ws: WebSocket) -> tuple[str, str | None]:
@@ -912,13 +921,17 @@ def create_app(services: Services | None = None) -> FastAPI:
         except Exception as exc:  # report, never raise
             out["translation"] = {"ok": False, "error": getattr(exc, "message", type(exc).__name__),
                                   "code": getattr(exc, "code", None)}  # fmt: skip
-        if isinstance(s.translator, LlmTranslator):  # did the model answer, or why did it fall back?
+        if isinstance(s.translator, GnaniTranslator):
+            out["translation"]["gnani"] = s.translator.last_error or ("ok" if s.translator.available else "paused")
+        elif isinstance(s.translator, LlmTranslator):  # did the model answer, or why did it fall back?
             out["translation"]["model"] = s.translator.model
             out["translation"]["llm"] = s.translator.last_error or ("ok" if s.translator.available else "paused")
-        gtx = getattr(getattr(s.translator, "fallback", s.translator), "_fallback_gtx", None)
-        if gtx is not None:  # which free provider is refusing this server (they limit by IP address)
-            with contextlib.suppress(Exception):
-                out["translation"]["google"] = "ok" if await asyncio.wait_for(gtx(probe, src, tgt), 10) else "refused"
+        if not isinstance(s.translator, GnaniTranslator) or not out["translation"].get("ok"):
+            fb = getattr(s.translator, "fallback", s.translator)
+            gtx = getattr(getattr(fb, "fallback", fb), "_fallback_gtx", None)
+            if gtx is not None:  # which free provider is refusing this server (they limit by IP address)
+                with contextlib.suppress(Exception):
+                    out["translation"]["google"] = "ok" if await asyncio.wait_for(gtx(probe, src, tgt), 10) else "refused"
         return out
 
     # --- calls --------------------------------------------------------------------------
