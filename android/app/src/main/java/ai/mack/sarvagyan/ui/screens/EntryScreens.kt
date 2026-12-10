@@ -371,12 +371,19 @@ fun AuthScreen(onSignedIn: (isNewAccount: Boolean) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         if (tab == 1) {
-            OutlinedTextField(name, { name = it }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                name, { name = it },
+                label = { Text("Your name") },
+                placeholder = { Text("Enter your name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it.trim().lowercase() },
                 label = { Text("Unique username") },
+                placeholder = { Text("Enter your username") },
                 prefix = { Text("@") },
                 singleLine = true,
                 isError = usernameStatus != null && !usernameAvailable && !checkingUsername,

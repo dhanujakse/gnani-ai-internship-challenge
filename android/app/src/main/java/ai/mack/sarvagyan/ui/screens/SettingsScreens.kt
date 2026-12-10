@@ -291,7 +291,7 @@ fun SettingsScreen(
                     }
                 },
                 label = { Text("Display name") },
-                placeholder = { Text("Your name") },
+                placeholder = { Text("Enter your name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -339,7 +339,7 @@ fun SettingsScreen(
                     usernameSaved = false
                 },
                 label = { Text("Unique username (@username)") },
-                placeholder = { Text("e.g. john_doe") },
+                placeholder = { Text("Enter your username") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

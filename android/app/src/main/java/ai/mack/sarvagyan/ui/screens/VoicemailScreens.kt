@@ -358,7 +358,7 @@ private fun SearchUserDialog(onDismiss: () -> Unit, onSelectUser: (UserSearchRes
                     value = query,
                     onValueChange = { query = it },
                     label = { Text("Username or Name") },
-                    placeholder = { Text("e.g. john_doe") },
+                    placeholder = { Text("Enter username or name") },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

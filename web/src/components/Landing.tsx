@@ -193,9 +193,10 @@ function AuthCard({ languages, pendingCode, onSignedIn }: { languages: Language[
       <form onSubmit={submit} className="mt-5 space-y-3" noValidate>
         {tab === 1 && (
           <>
-            <TextField label="Your name" value={name} onChange={setName} autoComplete="name" maxLength={60} />
+            <TextField label="Your name" placeholder="Enter your name" value={name} onChange={setName} autoComplete="name" maxLength={60} />
             <TextField
               label="Unique username"
+              placeholder="Enter your username"
               prefix="@"
               value={username}
               onChange={(v) => setUsername(v.trim().toLowerCase())}

@@ -99,7 +99,7 @@ function Profile({ user, onUser }: { user: User; onUser: (u: User) => void }) {
         )}
 
         <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-[1fr_auto] sm:items-start">
-          <TextField label="Display name" value={name} onChange={setName} maxLength={60} supporting={nameMsg?.text} supportingTone={nameMsg ? (nameMsg.ok ? "ok" : "error") : "muted"} />
+          <TextField label="Display name" placeholder="Enter your name" value={name} onChange={setName} maxLength={60} supporting={nameMsg?.text} supportingTone={nameMsg ? (nameMsg.ok ? "ok" : "error") : "muted"} />
           <SecondaryButton onClick={saveName} disabled={name.trim() === user.display_name} className="sm:mt-[26px]">
             Save name
           </SecondaryButton>
