@@ -157,7 +157,22 @@ export function Home({
         </section>
 
         <section>
-          <SectionTitle>Recent calls</SectionTitle>
+          <div className="mb-3 mt-8 flex items-center justify-between first:mt-0">
+            <h3 className="text-[16px] font-semibold text-ink">Recent calls</h3>
+            {history && history.length > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setHistory([]);
+                  await Api.clearHistory().catch(() => undefined);
+                  load();
+                }}
+                className="text-[13px] font-semibold text-[#ff6b81] hover:underline"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
           {history === null ? (
             <div className="flex items-center gap-3 py-6 text-[15px] text-sub">
               <Spinner /> Loading your calls…
@@ -167,7 +182,18 @@ export function Home({
           ) : (
             <ul className="divide-y divide-line/50">
               {history.slice(0, 15).map((h) => (
-                <HistoryRow key={h.call_id} h={h} languages={languages} onStar={(on) => h.peer && star(h.peer.id, on)} onCall={() => h.peer && onCallPerson(h.peer.id, h.peer.name ?? "")} />
+                <HistoryRow
+                  key={h.call_id}
+                  h={h}
+                  languages={languages}
+                  onStar={(on) => h.peer && star(h.peer.id, on)}
+                  onCall={() => h.peer && onCallPerson(h.peer.id, h.peer.name ?? "")}
+                  onDelete={async () => {
+                    setHistory((cur) => cur?.filter((x) => x.call_id !== h.call_id) ?? null);
+                    await Api.deleteHistory(h.call_id).catch(() => undefined);
+                    load();
+                  }}
+                />
               ))}
             </ul>
           )}
@@ -192,10 +218,25 @@ export function Home({
   );
 }
 
-function HistoryRow({ h, languages, onStar, onCall }: { h: CallRecord; languages: Language[]; onStar: (on: boolean) => void; onCall: () => void }) {
+function HistoryRow({ h, languages, onStar, onCall, onDelete }: { h: CallRecord; languages: Language[]; onStar: (on: boolean) => void; onCall: () => void; onDelete: () => void }) {
   const peer = h.peer;
-  const missed = h.status === "missed" || ["missed", "no_answer", "cancelled"].includes(h.outcome ?? "");
-  const outcome = missed ? "Missed call" : h.outcome === "declined" ? "Declined" : h.outcome === "busy" ? "Busy" : null;
+  const outgoing = h.direction === "outgoing";
+  const missed = outgoing ? false : (h.status === "missed" || ["missed", "no_answer", "cancelled"].includes(h.outcome ?? ""));
+  const outcome = missed
+    ? "Missed call"
+    : outgoing && h.outcome === "cancelled"
+      ? "Outgoing call"
+      : outgoing && (h.outcome === "missed" || h.outcome === "no_answer")
+        ? "No answer"
+        : h.outcome === "declined"
+          ? "Declined"
+          : h.outcome === "busy"
+            ? "Busy"
+            : outgoing
+              ? "Outgoing call"
+              : h.direction === "incoming"
+                ? "Incoming call"
+                : null;
   const meta = [
     outcome,
     missed && h.has_voicemail ? "Voicemail" : null,
@@ -211,7 +252,7 @@ function HistoryRow({ h, languages, onStar, onCall }: { h: CallRecord; languages
       <Avatar name={peer?.name ?? "Nobody"} avatar={peer?.avatar} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[16px] font-semibold text-ink">{peer?.name ?? "Nobody joined"}</p>
-        <p className={`truncate text-[14px] ${missed ? "text-[#ff6b81]" : "text-sub"}`}>{meta}</p>
+        <p className={`truncate text-[14px] ${missed || h.outcome === "declined" ? "text-[#ff6b81]" : "text-sub"}`}>{meta}</p>
         {peer && <p className="sr-only">{langLabel(languages, peer.language, false)}</p>}
       </div>
       {peer && (
@@ -220,6 +261,7 @@ function HistoryRow({ h, languages, onStar, onCall }: { h: CallRecord; languages
           <IconButton icon="call" label={`Call ${peer.name ?? ""}`} onClick={onCall} className="text-highlight" />
         </>
       )}
+      <IconButton icon="trash" label="Delete call" onClick={onDelete} />
     </li>
   );
 }

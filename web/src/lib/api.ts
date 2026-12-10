@@ -42,6 +42,7 @@ export interface CallRecord {
   call_id: string;
   status: string;
   outcome?: string | null;
+  direction?: "outgoing" | "incoming" | null;
   has_voicemail?: boolean;
   created_at: number;
   duration_s?: number | null;
@@ -236,6 +237,8 @@ export const Api = {
   favourites: () => api<{ contacts: Contact[] }>("/v1/contacts/favourites"),
   setFavourite: (id: string, on: boolean) => api<unknown>(`/v1/contacts/favourites/${id}`, { method: on ? "PUT" : "DELETE" }),
   history: () => api<{ calls: CallRecord[] }>("/v1/calls/history"),
+  deleteHistory: (id: string) => api<{ ok: boolean }>(`/v1/calls/history/${id}`, { method: "DELETE" }),
+  clearHistory: () => api<{ ok: boolean }>("/v1/calls/history", { method: "DELETE" }),
   createCall: (language: string) => api<CallInfo>("/v1/calls", { method: "POST", body: { language } }),
   joinCall: (code: string, language: string) => api<CallInfo>("/v1/calls/join", { method: "POST", body: { code, language } }),
   callPerson: (to: string, language: string) => api<CallInfo>("/v1/calls/direct", { method: "POST", body: { to, language } }),

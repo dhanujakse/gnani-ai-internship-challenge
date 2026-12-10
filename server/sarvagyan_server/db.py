@@ -93,6 +93,9 @@ _SCHEMA += """
 CREATE TABLE IF NOT EXISTS hidden_messages (
     user_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (user_id, message_id)
 );
+CREATE TABLE IF NOT EXISTS deleted_call_history (
+    user_id TEXT NOT NULL, call_id TEXT NOT NULL, deleted_at REAL NOT NULL, PRIMARY KEY (user_id, call_id)
+);
 CREATE TABLE IF NOT EXISTS device_tokens (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -239,6 +242,38 @@ class Database:
             (time.time(), utterances, outcome, call_id),
         )
 
+    def get_call(self, call_id: str) -> dict | None:
+        rows = self._exec("SELECT * FROM calls WHERE id = ?", (call_id,))
+        return dict(rows[0]) if rows else None
+
+    def is_call_member(self, call_id: str, user_id: str) -> bool:
+        rows = self._exec(
+            """SELECT 1 FROM calls c
+               LEFT JOIN call_participants p ON p.call_id = c.id AND p.user_id = ?
+               WHERE c.id = ? AND (c.host_id = ? OR c.callee_id = ? OR p.user_id IS NOT NULL)
+               LIMIT 1""",
+            (user_id, call_id, user_id, user_id),
+        )
+        return bool(rows)
+
+    def delete_call_history(self, user_id: str, call_id: str) -> bool:
+        if not self.is_call_member(call_id, user_id):
+            return False
+        self._exec(
+            "INSERT OR IGNORE INTO deleted_call_history (user_id, call_id, deleted_at) VALUES (?,?,?)",
+            (user_id, call_id, time.time()),
+        )
+        return True
+
+    def clear_call_history(self, user_id: str) -> None:
+        self._exec(
+            """INSERT OR IGNORE INTO deleted_call_history (user_id, call_id, deleted_at)
+               SELECT ?, c.id, ? FROM calls c
+               LEFT JOIN call_participants me ON me.call_id = c.id AND me.user_id = ?
+               WHERE me.user_id = ? OR c.callee_id = ?""",
+            (user_id, time.time(), user_id, user_id, user_id),
+        )
+
     def history(self, user_id: str, limit: int = 30) -> list[dict]:
         rows = self._exec(
             """SELECT c.id, c.status, c.outcome, c.host_id, c.callee_id, c.created_at, c.started_at, c.ended_at, c.utterances,
@@ -250,13 +285,15 @@ class Database:
                LEFT JOIN call_participants me ON me.call_id = c.id AND me.user_id = ?
                LEFT JOIN call_participants other ON other.call_id = c.id AND other.user_id != ?
                LEFT JOIN users u ON u.id = COALESCE(other.user_id, CASE WHEN c.host_id = ? THEN c.callee_id ELSE c.host_id END)
-               WHERE me.user_id = ? OR c.callee_id = ?
+               WHERE (me.user_id = ? OR c.callee_id = ?)
+                 AND NOT EXISTS (SELECT 1 FROM deleted_call_history d WHERE d.user_id = ? AND d.call_id = c.id)
                ORDER BY c.created_at DESC LIMIT ?""",
-            (user_id, user_id, user_id, user_id, user_id, user_id, limit),
+            (user_id, user_id, user_id, user_id, user_id, user_id, user_id, limit),
         )
         out = []
         for r in rows:
             d = dict(r)
+            d["direction"] = "outgoing" if d.get("host_id") == user_id else "incoming"
             if d.get("callee_id") == user_id and d.get("started_at") is None and d.get("outcome") in ("missed", "no_answer", "cancelled"):
                 d["status"] = "missed"
             if d.get("status") == "missed" and d.get("peer_id"):
@@ -692,8 +729,10 @@ class Database:
         self._exec("DELETE FROM contacts WHERE user_id = ? OR contact_id = ?", (uid, uid))
         self._exec("DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?", (uid, uid))
         self._exec("DELETE FROM favourites WHERE user_id = ? OR contact_id = ?", (uid, uid))
+        self._exec("DELETE FROM deleted_call_history WHERE user_id = ?", (uid,))
         self._exec("DELETE FROM call_participants WHERE user_id = ?", (uid,))
         self._exec("DELETE FROM calls WHERE id NOT IN (SELECT call_id FROM call_participants)")
+        self._exec("DELETE FROM deleted_call_history WHERE call_id NOT IN (SELECT id FROM calls)")
         self._exec("DELETE FROM sessions WHERE user_id = ?", (uid,))
         self._exec("DELETE FROM device_tokens WHERE user_id = ?", (uid,))
         self._exec("DELETE FROM users WHERE id = ?", (uid,))

@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,12 +30,14 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -108,6 +111,7 @@ fun HomeScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
     var unread by remember { mutableStateOf(0) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val placeCall = rememberPlaceCall(onResumeCall)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
@@ -339,18 +343,45 @@ fun HomeScreen(
             }
         }
 
-        SectionTitle("Recent calls")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SectionTitle("Recent calls")
+            }
+            if (!history.isNullOrEmpty()) {
+                TextButton(onClick = { confirmClearHistory = true }) {
+                    Text("Clear all", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
         when {
             history == null -> LoadingView("Loading your calls…")
             history!!.isEmpty() -> EmptyState(Icons.Filled.History, "No calls yet", "Your translated calls will appear here.")
             else -> history!!.take(15).forEach { h -> HistoryRow(h, onStar = { on ->
                 h.peer?.let { p -> scope.launch { runCatching { c.api.setFavourite(p.id, on) }; load() } }
-            }, onCall = { id, name -> placeCall(id, name) }) }
+            }, onCall = { id, name -> placeCall(id, name) }, onDelete = {
+                history = history?.filterNot { it.callId == h.callId }
+                scope.launch { runCatching { c.api.deleteCallHistory(h.callId) }; load() }
+            }) }
         }
             Spacer(Modifier.height(24.dp))
         }
     }
 }
+    if (confirmClearHistory) AlertDialog(
+        onDismissRequest = { confirmClearHistory = false },
+        title = { Text("Clear call history?") },
+        text = { Text("Removes all recent calls from your call list. This only clears your history.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClearHistory = false
+                history = emptyList()
+                scope.launch { runCatching { c.api.clearCallHistory() }; load() }
+            }) { Text("Clear all", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -370,9 +401,10 @@ private fun ContactRow(
 }
 
 @Composable
-private fun HistoryRow(h: CallRecord, onStar: (Boolean) -> Unit, onCall: (String, String) -> Unit) {
+private fun HistoryRow(h: CallRecord, onStar: (Boolean) -> Unit, onCall: (String, String) -> Unit, onDelete: () -> Unit) {
     val peer = h.peer
-    val isMissed = h.status == "missed" || h.outcome in listOf("missed", "no_answer", "cancelled")
+    val isOutgoing = h.direction == "outgoing"
+    val isMissed = if (isOutgoing) false else (h.status == "missed" || h.outcome in listOf("missed", "no_answer", "cancelled"))
     val rowMod = if (peer != null) {
         Modifier.fillMaxWidth().clickable { onCall(peer.id, peer.name ?: "Friend") }.padding(vertical = 6.dp)
     } else {
@@ -385,8 +417,12 @@ private fun HistoryRow(h: CallRecord, onStar: (Boolean) -> Unit, onCall: (String
             Text(peer?.name ?: "Nobody joined", style = MaterialTheme.typography.titleMedium)
             val outcomeLabel = when {
                 isMissed -> "Missed call"
+                isOutgoing && h.outcome == "cancelled" -> "Outgoing call"
+                isOutgoing && h.outcome in listOf("missed", "no_answer") -> "No answer"
                 h.outcome == "declined" -> "Declined"
                 h.outcome == "busy" -> "Busy"
+                isOutgoing -> "Outgoing call"
+                h.direction == "incoming" -> "Incoming call"
                 else -> null
             }
             val meta = buildList {
@@ -399,7 +435,7 @@ private fun HistoryRow(h: CallRecord, onStar: (Boolean) -> Unit, onCall: (String
             Text(
                 meta,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (isMissed) LocalCallColors.current.endCall else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isMissed || h.outcome == "declined") LocalCallColors.current.endCall else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (peer != null) IconButton(onClick = { onCall(peer.id, peer.name ?: "Friend") }) {
@@ -411,6 +447,9 @@ private fun HistoryRow(h: CallRecord, onStar: (Boolean) -> Unit, onCall: (String
         }
         if (peer != null) IconButton(onClick = { onStar(!peer.favourite) }) {
             Icon(if (peer.favourite) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = if (peer.favourite) "Remove favourite" else "Add favourite")
+        }
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete call", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

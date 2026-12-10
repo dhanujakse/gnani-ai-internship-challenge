@@ -919,12 +919,20 @@ fun ChatConversationScreen(
         }
     }
 
+    val peerMember = conversation?.let { conv ->
+        if (conv.isGroup) null else conv.peer ?: conv.members.firstOrNull { it.id != me?.id }
+    }
     val title = conversation?.let { conv ->
-        if (conv.isGroup) conv.name ?: "Group" else conv.peer?.displayName ?: conv.name ?: "Chat"
+        if (conv.isGroup) conv.name ?: "Group"
+        else peerMember?.displayName?.takeIf { it.isNotBlank() }
+            ?: peerMember?.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
+            ?: conv.otherUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: conv.name?.takeIf { it.isNotBlank() }
+            ?: "Chat"
     } ?: "Chat"
     val subtitle = conversation?.let { conv ->
         if (conv.isGroup) "${conv.memberCount} members"
-        else conv.peer?.username?.let { "@$it" } ?: ""
+        else (peerMember?.username ?: conv.otherUser?.username)?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: ""
     } ?: ""
 
     PostLoginBackground {
@@ -944,7 +952,7 @@ fun ChatConversationScreen(
                         name = title,
                         color = LocalCallColors.current.peer,
                         size = 38.dp,
-                        avatar = conversation?.peer?.avatar ?: conversation?.otherUser?.avatar,
+                        avatar = peerMember?.avatar ?: conversation?.otherUser?.avatar,
                         useMain = false,
                     )
                     Spacer(Modifier.width(10.dp))

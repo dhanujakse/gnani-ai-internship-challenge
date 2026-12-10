@@ -190,8 +190,18 @@ class CallSession(
             is SocketEvent.Audio -> if (ttsId != null) player.write(ev.data)
             is SocketEvent.Closed -> when (ev.code) {
                 4401 -> fail("Your sign-in expired. Please sign in again.")
-                4404 -> fail("This call has ended or the invitation is no longer valid.")
-                else -> if (!ended) reconnect()
+                4404 -> if (info.ringing && _state.value.peer == null && _state.value.unanswered == null && !ended) {
+                    checkRingingStatusOrFail("This call has ended or the invitation is no longer valid.")
+                } else {
+                    fail("This call has ended or the invitation is no longer valid.")
+                }
+                else -> if (!ended) {
+                    if (info.ringing && _state.value.peer == null && _state.value.unanswered == null) {
+                        checkRingingStatusOrReconnect()
+                    } else {
+                        reconnect()
+                    }
+                }
             }
             is SocketEvent.Failure -> when (ev.httpCode) {
                 401 -> fail("Your sign-in expired. Please sign in again.")
@@ -269,6 +279,7 @@ class CallSession(
                 val reason = if (m.str("reason") == "left") "${_state.value.peer?.name ?: "The other person"} ended the call." else "The other person's connection was lost."
                 end(reason, notifyServer = true)
             }
+            "call_ended" -> applyCallEndedOutcome(m.str("outcome"), m.str("peer_name"))
             "signal" -> {
                 val payload = m.objOrNull("payload") ?: return
                 if (rtc?.started == true) rtc?.onRemoteSignal(payload) else synchronized(pendingSignals) { pendingSignals.add(payload) }
@@ -420,6 +431,39 @@ class CallSession(
         Log.i("CallLifecycle", "state=ended callId=${info.callId} status=failed reason=$message")
         _state.update { it.copy(status = CallStatus.Failed, banner = Banner(message, severe = true), endReason = message) }
         teardown()
+    }
+
+    private fun applyCallEndedOutcome(outcome: String?, peerName: String?) {
+        val name = peerName ?: _state.value.peer?.name ?: info.peerName ?: "They"
+        when (outcome) {
+            "declined" -> markUnanswered("Declined", "$name declined the call.")
+            "busy" -> markUnanswered("Busy", "$name is on another call.")
+            "no_answer", "missed" -> markUnanswered("No answer", "$name didn't answer.")
+            "cancelled" -> markUnanswered("Call ended", "The call was cancelled.")
+            else -> markUnanswered("Call ended", "The call has ended.")
+        }
+    }
+
+    private fun checkRingingStatusOrFail(fallbackMsg: String) {
+        scope.launch {
+            val st = runCatching { api.callStatus(info.callId) }.getOrNull()
+            if (st != null && !st.ringing && st.outcome != null) {
+                applyCallEndedOutcome(st.outcome, info.peerName)
+            } else {
+                fail(fallbackMsg)
+            }
+        }
+    }
+
+    private fun checkRingingStatusOrReconnect() {
+        scope.launch {
+            val st = runCatching { api.callStatus(info.callId) }.getOrNull()
+            if (st != null && !st.ringing && st.outcome != null) {
+                applyCallEndedOutcome(st.outcome, info.peerName)
+            } else if (!ended) {
+                reconnect()
+            }
+        }
     }
 
     /** The person we rang declined, was busy, didn't answer, or was unavailable; the server has ended the call. */

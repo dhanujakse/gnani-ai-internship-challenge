@@ -440,11 +440,11 @@ class Services:
         db_outcome = "no_answer" if outcome in ("missed", "no_answer") else outcome
         log.info("call state transition call=%s state=ended outcome=%s", cid[:8], db_outcome)
         callee = ring["to"]
+        u = self.db.get_user(callee)
+        peer_name = u["display_name"] if u else None
         await self.notify_user(callee, {"type": "call_cancelled", "call_id": cid, "reason": outcome,
                                         "from_id": call["host"]})  # fmt: skip
         if outcome != "cancelled":
-            u = self.db.get_user(callee)
-            peer_name = u["display_name"] if u else None
             await self.notify_user(call["host"], {"type": f"call_{outcome}", "call_id": cid, "peer_id": callee,
                                                   "peer_name": peer_name})  # fmt: skip
             await self.emit_call_state(call["host"], cid, db_outcome, peer_id=callee, peer_name=peer_name)
@@ -467,6 +467,8 @@ class Services:
         self.by_code.pop(call["code"], None)
         room = self.rooms.pop(cid, None)
         if room is not None:
+            await room.broadcast({"type": "call_ended", "call_id": cid, "outcome": db_outcome, "peer_name": peer_name})
+            await asyncio.sleep(0.05)  # allow Outbox to flush before closing the room sockets
             await room.close()
 
     def user_for_token(self, token: str) -> dict | None:
@@ -1158,6 +1160,15 @@ def create_app(services: Services | None = None) -> FastAPI:
         await s.finish_ring(cid, call, "cancelled")
         return {"ok": True}
 
+    @app.get("/v1/calls/{cid}/status")
+    def call_status(cid: str, user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
+        row = s.db.get_call(cid)
+        if row is None or not s.db.is_call_member(cid, user["id"]):
+            raise HTTPException(404, "Call not found.")
+        live = s.calls.get(cid)
+        ring = live.get("ring") if live else None
+        return {"call_id": cid, "status": row["status"], "outcome": row.get("outcome"), "ringing": ring is not None}
+
     @app.get("/v1/calls/history")
     def history(user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
         favs = {f["id"] for f in s.db.favourites(user["id"])}
@@ -1165,6 +1176,7 @@ def create_app(services: Services | None = None) -> FastAPI:
         for row in s.db.history(user["id"]):
             dur = int(row["ended_at"] - row["started_at"]) if row["ended_at"] and row["started_at"] else None
             items.append({"call_id": row["id"], "status": row["status"], "outcome": row.get("outcome"),
+                          "direction": row.get("direction"),
                           "has_voicemail": bool(row.get("has_voicemail")),
                           "created_at": row["created_at"], "duration_s": dur, "utterances": row["utterances"],
                           "my_language": row["my_language"],
@@ -1173,6 +1185,17 @@ def create_app(services: Services | None = None) -> FastAPI:
                                     "favourite": row["peer_id"] in favs}
                                    if row["peer_id"] else None)})  # fmt: skip
         return {"calls": items}
+
+    @app.delete("/v1/calls/history")
+    def clear_call_history(user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
+        s.db.clear_call_history(user["id"])
+        return {"ok": True}
+
+    @app.delete("/v1/calls/history/{cid}")
+    def delete_call_history_item(cid: str, user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
+        if not s.db.delete_call_history(user["id"], cid):
+            raise HTTPException(404, "Call not found.")
+        return {"ok": True}
 
     @app.get("/v1/contacts/favourites")
     def favourites(user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
@@ -1348,10 +1371,9 @@ def create_app(services: Services | None = None) -> FastAPI:
     def get_conversation_details(cid: str, user: dict = Depends(current_user), s: Services = Depends(svc)) -> dict:
         if not s.db.is_conversation_member(cid, user["id"]):
             raise HTTPException(403, "You are not a member of this conversation.")
-        conv = s.db.get_conversation(cid)
+        conv = s.db.get_conversation(cid, for_user_id=user["id"])
         if not conv:
             raise HTTPException(404, "Conversation not found.")
-        conv["members"] = s.db.get_conversation_members(cid)
         return {"conversation": conv}
 
     @app.get("/v1/chat/conversations/{cid}/messages")

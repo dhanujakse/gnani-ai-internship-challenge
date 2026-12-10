@@ -223,6 +223,17 @@ export class CallEngine {
       case "peer_left":
         this.finish(`${this.state.peer?.name ?? "The other person"} left the call.`);
         break;
+      case "call_ended": {
+        const outcome = String(m.outcome ?? "");
+        const reason =
+          outcome === "declined" ? "Declined" :
+          outcome === "busy" ? "Busy" :
+          outcome === "no_answer" || outcome === "missed" ? "No answer" :
+          outcome === "cancelled" ? "Call cancelled." :
+          "Call ended";
+        this.finish(reason);
+        break;
+      }
       case "speech_activity":
         if (m.speaker_id === this.myId) this.set({ meSpeaking: Boolean(m.active) });
         else this.set({ peerSpeaking: Boolean(m.active) });

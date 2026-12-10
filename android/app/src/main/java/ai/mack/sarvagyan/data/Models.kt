@@ -84,12 +84,21 @@ data class CallRecord(
     @SerialName("call_id") val callId: String,
     val status: String,
     val outcome: String? = null,
+    val direction: String? = null,
     @SerialName("has_voicemail") val hasVoicemail: Boolean = false,
     @SerialName("created_at") val createdAt: Double,
     @SerialName("duration_s") val durationS: Int? = null,
     val utterances: Int = 0,
     @SerialName("my_language") val myLanguage: String? = null,
     val peer: Peer? = null,
+)
+
+@Serializable
+data class CallStatusResponse(
+    @SerialName("call_id") val callId: String,
+    val status: String,
+    val outcome: String? = null,
+    val ringing: Boolean = false,
 )
 
 @Serializable

@@ -219,6 +219,14 @@ class ApiClient(
     suspend fun joinCall(code: String, language: String): CallInfo =
         request("POST", "/v1/calls/join", obj("code" to code, "language" to language), CallInfo.serializer())
     suspend fun history(): HistoryResponse = request("GET", "/v1/calls/history", null, HistoryResponse.serializer())
+    suspend fun deleteCallHistory(callId: String) {
+        request("DELETE", "/v1/calls/history/$callId", null, JsonObject.serializer())
+    }
+    suspend fun clearCallHistory() {
+        request("DELETE", "/v1/calls/history", null, JsonObject.serializer())
+    }
+    suspend fun callStatus(callId: String): CallStatusResponse =
+        request("GET", "/v1/calls/$callId/status", null, CallStatusResponse.serializer())
     suspend fun favourites(): ContactsResponse = request("GET", "/v1/contacts/favourites", null, ContactsResponse.serializer())
     suspend fun setFavourite(contactId: String, on: Boolean) {
         request(if (on) "PUT" else "DELETE", "/v1/contacts/favourites/$contactId", null, JsonObject.serializer())
