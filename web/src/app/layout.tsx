@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sarvagyan — Speak Naturally. Understand Everyone.",
+  title: "Sarvagyan | Speak Naturally. Understand Everyone.",
   description:
     "Voice calls across languages. You speak yours, they hear theirs, with live subtitles on both sides. Tamil, English and 8 more Indian languages.",
   icons: {
