@@ -15,7 +15,6 @@ const FALLBACK_LANGUAGES = [
 ];
 
 const els = {
-  serverPill: document.getElementById("serverPill"),
   errorBanner: document.getElementById("errorBanner"),
   authSection: document.getElementById("authSection"),
   mainSection: document.getElementById("mainSection"),
@@ -77,8 +76,6 @@ function showError(msg) {
 }
 
 function updateServerPill() {
-  const isLocal = serverUrl.includes("localhost") || serverUrl.includes("127.0.0.1");
-  els.serverPill.textContent = isLocal ? "Local :8787" : "Render Cloud";
   els.serverUrlInput.value = serverUrl;
 }
 
@@ -246,11 +243,6 @@ els.tabGuest.addEventListener("click", () => {
   els.guestForm.classList.remove("hidden");
   els.loginForm.classList.add("hidden");
   showError("");
-});
-
-els.serverPill.addEventListener("click", () => {
-  const cfg = document.getElementById("serverConfig");
-  if (cfg) cfg.open = !cfg.open;
 });
 
 els.useCloudBtn.addEventListener("click", () => {
