@@ -20,9 +20,9 @@ let state = {
   error: "",
   settings: {
     sourceLanguage: "auto",
-    targetLanguage: "ta-IN",
+    targetLanguage: "",
     translateAudio: true,
-    voice: "Trisha",
+    voice: "",
     speed: 1.0,
   },
   languages: DEFAULT_LANGUAGES,

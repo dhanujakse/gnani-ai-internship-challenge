@@ -165,7 +165,7 @@
           <button id="voiceBtn" title="Toggle translated voice playback">Voice</button>
           <button id="pauseBtn" title="Pause/resume capture">Pause</button>
           <button id="minBtn" title="Minimize">–</button>
-          <button id="stopBtn" class="stop" title="Stop translation">Stop</button>
+          <button id="stopBtn" class="stop" title="Close &amp; stop translating">✕</button>
         </div>
       </div>
       <div class="body">
@@ -263,6 +263,8 @@
 
   stopBtn.addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "STOP_TRANSLATE" });
+    host.remove();
+    window.__sarvagyanOverlayLoaded = false;
   });
 
   function langLabel(code) {

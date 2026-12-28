@@ -59,9 +59,9 @@ let session = null;
 let languages = FALLBACK_LANGUAGES;
 let settings = {
   sourceLanguage: "auto",
-  targetLanguage: "ta-IN",
+  targetLanguage: "",
   translateAudio: true,
-  voice: "Trisha",
+  voice: "",
   speed: 1.0,
 };
 let liveState = null;
@@ -128,9 +128,9 @@ async function loadLanguages() {
 }
 
 function populateLanguageSelects() {
-  els.guestLang.innerHTML = "";
+  els.guestLang.innerHTML = `<option value="" disabled>Tap to select language</option>`;
   els.sourceLang.innerHTML = `<option value="auto">Auto-detect (Gnani)</option>`;
-  els.targetLang.innerHTML = "";
+  els.targetLang.innerHTML = `<option value="" disabled>Tap to select language</option>`;
 
   for (const lang of languages) {
     const label = `${lang.native} · ${lang.name}`;
@@ -139,14 +139,20 @@ function populateLanguageSelects() {
     els.targetLang.add(new Option(label, lang.code));
   }
 
-  els.guestLang.value = settings.targetLanguage;
-  els.sourceLang.value = settings.sourceLanguage;
-  els.targetLang.value = settings.targetLanguage;
+  els.guestLang.value = settings.targetLanguage || "";
+  els.sourceLang.value = settings.sourceLanguage || "auto";
+  els.targetLang.value = settings.targetLanguage || "";
   populateVoices();
 }
 
 function populateVoices() {
-  const target = languages.find((l) => l.code === els.targetLang.value) || languages[0];
+  const selectedCode = els.targetLang.value;
+  if (!selectedCode) {
+    els.voiceSelect.innerHTML = `<option value="">Select language first</option>`;
+    els.voiceControls.classList.add("hidden");
+    return;
+  }
+  const target = languages.find((l) => l.code === selectedCode) || languages[0];
   const voices = (target && target.voices) || ["Kaveri"];
   els.voiceSelect.innerHTML = "";
   for (const v of voices) {
@@ -158,6 +164,7 @@ function populateVoices() {
     settings.voice = voices[0];
     els.voiceSelect.value = settings.voice;
   }
+  els.voiceControls.classList.toggle("hidden", !els.voiceToggle.checked);
 }
 
 function renderAuthOrMain() {
@@ -179,12 +186,12 @@ function renderLiveState(st) {
   if (!st) return;
 
   if (st.settings) {
-    settings = { ...settings, ...st.settings };
+    const mergedTarget = st.settings.targetLanguage || settings.targetLanguage || "";
+    settings = { ...settings, ...st.settings, targetLanguage: mergedTarget };
     els.sourceLang.value = settings.sourceLanguage || "auto";
-    els.targetLang.value = settings.targetLanguage || "ta-IN";
-    populateVoices();
+    els.targetLang.value = settings.targetLanguage;
     els.voiceToggle.checked = settings.translateAudio !== false;
-    els.voiceControls.classList.toggle("hidden", !els.voiceToggle.checked);
+    populateVoices();
     els.speedRange.value = String(settings.speed || 1.0);
     els.speedValue.textContent = `${Number(settings.speed || 1.0).toFixed(2)}x`;
   }
@@ -287,9 +294,6 @@ els.loginForm.addEventListener("submit", async (e) => {
       false
     );
     session = data;
-    if (data.user && data.user.language) {
-      settings.targetLanguage = data.user.language;
-    }
     await chrome.storage.local.set({ sarvagyanSession: session, sarvagyanSettings: settings });
     populateLanguageSelects();
     renderAuthOrMain();
@@ -305,7 +309,12 @@ els.guestForm.addEventListener("submit", async (e) => {
   showError("");
   els.guestBtn.disabled = true;
   try {
-    const lang = els.guestLang.value || "ta-IN";
+    const lang = els.guestLang.value;
+    if (!lang) {
+      showError("Please select your language.");
+      els.guestLang.focus();
+      return;
+    }
     const data = await api(
       "/v1/auth/demo",
       {
@@ -335,7 +344,10 @@ els.logoutBtn.addEventListener("click", async () => {
     await chrome.runtime.sendMessage({ type: "STOP_TRANSLATE" }).catch(() => {});
   }
   session = null;
-  await chrome.storage.local.remove("sarvagyanSession");
+  settings.targetLanguage = "";
+  settings.voice = "";
+  await chrome.storage.local.remove(["sarvagyanSession", "sarvagyanSettings"]);
+  populateLanguageSelects();
   showError("");
   renderAuthOrMain();
 });
@@ -352,7 +364,7 @@ els.targetLang.addEventListener("change", () => {
 
 els.voiceToggle.addEventListener("change", () => {
   const on = els.voiceToggle.checked;
-  els.voiceControls.classList.toggle("hidden", !on);
+  els.voiceControls.classList.toggle("hidden", !on || !els.targetLang.value);
   saveSettingsAndSync({ translateAudio: on });
 });
 
@@ -368,6 +380,11 @@ els.speedRange.addEventListener("input", () => {
 
 els.startBtn.addEventListener("click", async () => {
   showError("");
+  if (!els.targetLang.value) {
+    showError("Tap 'Translate to' and select a language first.");
+    els.targetLang.focus();
+    return;
+  }
   els.startBtn.disabled = true;
   try {
     // Proactively verify/refresh access token so WebSocket handshake never hits 4401
