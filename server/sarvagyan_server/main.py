@@ -52,7 +52,7 @@ from sarvagyan_server.providers.gnani_tts import GnaniSynthesizer
 from sarvagyan_server.providers.llm_translate import LlmTranslator
 from sarvagyan_server.providers.mymemory import MyMemoryTranslator
 from sarvagyan_server.credits import Meter, TtsCache
-from sarvagyan_server.realtime import CallRoom, Participant
+from sarvagyan_server.realtime import CallRoom, Participant, SoloTranslateRoom
 from sarvagyan_server import voicemail as vm
 from sarvagyan_server.ratelimit import RateLimiter
 from sarvagyan_server.security import (REFRESH_TTL_S, hash_password, hash_refresh_token, issue_token,
@@ -1752,6 +1752,117 @@ def create_app(services: Services | None = None) -> FastAPI:
             await room.retry(str(msg.get("id", "")))
         elif kind == "ping":
             await send({"type": "pong", "t": msg.get("t")})
+
+    # --- solo live tab translation socket (Chrome extension) ---------------------------
+    @app.websocket("/v1/translate/ws")
+    async def solo_translate_socket(ws: WebSocket) -> None:
+        s: Services = app.state.services
+        auth_token, subprotocol = ws_credentials(ws)
+        user = s.user_for_token(auth_token)
+        if user is None:
+            await ws.close(code=4401, reason="unauthorized")
+            return
+        await ws.accept(subprotocol=subprotocol)
+
+        async def send(item: dict | bytes) -> None:
+            if isinstance(item, bytes):
+                await ws.send_bytes(item)
+            else:
+                await ws.send_text(json.dumps(item, ensure_ascii=False))
+
+        def apply_solo_config(room: SoloTranslateRoom, part: Participant, cfg: dict) -> None:
+            mapped = {k: v for k, v in cfg.items() if k in ("language", "auto_detect", "voice", "speed", "translate_audio", "muted")}
+            if "source_language" in cfg:
+                src = cfg["source_language"]
+                if src == "auto":
+                    mapped["auto_detect"] = True
+                elif src:
+                    mapped["language"] = src
+                    mapped.setdefault("auto_detect", False)
+            if "target_language" in cfg and cfg["target_language"]:
+                room.target_language = get_language(cfg["target_language"]).code
+            if mapped:
+                part.apply(mapped)
+
+        room: SoloTranslateRoom | None = None
+        part: Participant | None = None
+        try:
+            first = json.loads(await asyncio.wait_for(ws.receive_text(), 10))
+            if first.get("type") != "hello":
+                await ws.close(code=4400, reason="expected hello")
+                return
+            default_target = first.get("target_language") or user.get("language") or "en-IN"
+            default_source = first.get("source_language")
+            init_source = "en-IN" if default_source in (None, "", "auto") else default_source
+            try:
+                room = SoloTranslateRoom(
+                    session_id=f"ext-{uuid.uuid4().hex[:10]}",
+                    recognizer=s.recognizer,
+                    translator=s.translator,
+                    synthesizer_factory=s.synthesizer_factory,
+                    target_language=default_target,
+                    quota=s.quota,
+                    meter=s.meter,
+                    tts_cache=s.tts_cache,
+                    gate=s.settings.stt_silence_gate,
+                    idle_close_s=s.settings.stt_idle_close_s,
+                )
+                part = Participant(
+                    user_id=user["id"],
+                    name=user["display_name"],
+                    language=init_source,
+                    avatar=user.get("avatar"),
+                    auto_detect=(default_source == "auto"),
+                    translate_audio=True,
+                )
+                apply_solo_config(room, part, first)
+            except ValueError as exc:
+                await send({"type": "error", "scope": "call", "code": "unsupported_language",
+                            "message": str(exc), "retryable": False})
+                return
+            await room.connect(part, send)
+            while True:
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                if (data := msg.get("bytes")) is not None:
+                    if len(data) <= MAX_FRAME:
+                        pipe = room.pipelines.get(user["id"])
+                        if pipe is not None:
+                            pipe.feed(data)
+                    continue
+                text = msg.get("text") or ""
+                if len(text) > MAX_WS_TEXT:
+                    continue
+                try:
+                    event = json.loads(text)
+                except json.JSONDecodeError:
+                    continue
+                kind = event.get("type")
+                if kind == "leave":
+                    break
+                if kind == "settings":
+                    old_lang, old_auto = part.language, part.auto_detect
+                    try:
+                        apply_solo_config(room, part, event)
+                    except ValueError as exc:
+                        await send({"type": "error", "scope": "call", "code": "unsupported_language",
+                                    "message": str(exc), "retryable": False})
+                        continue
+                    if (part.language, part.auto_detect) != (old_lang, old_auto) and (pipe := room.pipelines.get(part.user_id)):
+                        await pipe.set_language()
+                    await send({"type": "participant", "participant": part.public(), "target_language": room.target_language})
+                elif kind == "retry":
+                    await room.retry(str(event.get("id", "")))
+                elif kind == "ping":
+                    await send({"type": "pong", "t": event.get("t")})
+        except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
+            pass
+        finally:
+            if room is not None:
+                await room.disconnect(user["id"], leaving=True)
+            with contextlib.suppress(Exception):
+                await ws.close()
 
     return app
 

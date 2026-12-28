@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Sarvagyan Live Translator</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Sarvagyan" width="28" height="28" />
+        <div>
+          <h1>Sarvagyan</h1>
+          <p>Live VC &amp; Tab Translator</p>
+        </div>
+      </div>
+      <span class="pill" id="serverPill">Cloud</span>
+    </header>
+
+    <div id="errorBanner" class="banner error hidden"></div>
+
+    <!-- Sign-in View -->
+    <section id="authSection" class="card hidden">
+      <div class="tabs">
+        <button id="tabLogin" class="tab active" type="button">Sign In</button>
+        <button id="tabGuest" class="tab" type="button">Quick Guest</button>
+      </div>
+
+      <form id="loginForm" class="stack">
+        <label>
+          <span>Email</span>
+          <input id="loginEmail" type="email" placeholder="you@example.com" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="loginPassword" type="password" placeholder="Enter password" required />
+        </label>
+        <button class="btn primary" type="submit" id="loginBtn">Sign In</button>
+      </form>
+
+      <form id="guestForm" class="stack hidden">
+        <label>
+          <span>Your name</span>
+          <input id="guestName" type="text" placeholder="Enter your name" required />
+        </label>
+        <label>
+          <span>I understand</span>
+          <select id="guestLang"></select>
+        </label>
+        <button class="btn primary" type="submit" id="guestBtn">Start as Guest</button>
+      </form>
+
+      <details class="server-config">
+        <summary>Server settings</summary>
+        <div class="stack compact">
+          <label>
+            <span>Sarvagyan Server URL</span>
+            <input id="serverUrlInput" type="url" placeholder="https://sarvagyan-server.onrender.com" />
+          </label>
+          <div class="row">
+            <button type="button" class="btn small ghost" id="useCloudBtn">Render Cloud</button>
+            <button type="button" class="btn small ghost" id="useLocalBtn">Local (:8787)</button>
+            <button type="button" class="btn small" id="saveServerBtn">Save</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- Main Translator View -->
+    <section id="mainSection" class="stack hidden">
+      <div class="user-bar card">
+        <div class="user-info">
+          <strong id="userName">User</strong>
+          <span id="userSub" class="muted">Signed in</span>
+        </div>
+        <button id="logoutBtn" class="btn small ghost" type="button">Sign out</button>
+      </div>
+
+      <div class="card stack">
+        <div class="grid-2">
+          <label>
+            <span>Meeting speaks</span>
+            <select id="sourceLang"></select>
+          </label>
+          <label>
+            <span>Translate to</span>
+            <select id="targetLang"></select>
+          </label>
+        </div>
+
+        <label class="toggle-row">
+          <div>
+            <strong>Play translated voice</strong>
+            <span class="muted">Hear dubbed speech (subtitles always stay on)</span>
+          </div>
+          <input id="voiceToggle" type="checkbox" checked />
+        </label>
+
+        <div id="voiceControls" class="grid-2">
+          <label>
+            <span>Voice</span>
+            <select id="voiceSelect"></select>
+          </label>
+          <label>
+            <span>Speed: <em id="speedValue">1.00x</em></span>
+            <input id="speedRange" type="range" min="0.85" max="1.15" step="0.05" value="1.0" />
+          </label>
+        </div>
+      </div>
+
+      <div id="idleActions" class="stack">
+        <button id="startBtn" class="btn primary big" type="button">Start Translating This Tab</button>
+        <p class="hint">Works on Google Meet, Zoom Web, Microsoft Teams Web, Zoho Meeting, JioMeet, Discord &amp; any Chrome tab.</p>
+      </div>
+
+      <div id="activePanel" class="card stack hidden">
+        <div class="active-head">
+          <span class="live-badge" id="liveStatus">Listening</span>
+          <span class="muted truncate" id="activeTabName">Current Tab</span>
+        </div>
+        <div class="preview" id="previewBox">
+          <div class="preview-tr" id="previewTr">Waiting for speech...</div>
+          <div class="preview-orig" id="previewOrig">Subtitles appear both here and floating over your call tab.</div>
+        </div>
+        <div class="row">
+          <button id="pauseBtn" class="btn ghost flex-1" type="button">Pause</button>
+          <button id="stopBtn" class="btn danger flex-1" type="button">Stop</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

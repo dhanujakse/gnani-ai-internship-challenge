@@ -450,13 +450,16 @@ class PlaybackDispatcher:
             await self.room.send(lis, {"type": "tts_end", "id": utt.id, "ok": ok})
         if ok and key is not None and cached is None and keep:
             cache.put(key, keep)
-        lis.echo.register(utt.translation)  # the listener's mic may pick this up
+        if getattr(self.room, "register_echo", True):
+            lis.echo.register(utt.translation)  # the listener's mic may pick this up
         utt.metrics["tts_total_ms"] = int((time.monotonic() - t0) * 1000)
         utt.metrics["audio_ms"] = int(total / 2 / SAMPLE_RATE * 1000)
         await self.room.update(utt, "done")
 
 
 class CallRoom:
+    register_echo = True
+
     def __init__(self, call_id: str, recognizer: SpeechRecognizer, translator: Translator,
                  synthesizer_factory: Callable[[], SpeechSynthesizer],
                  on_started: Callable[[str], None] | None = None, quota: Callable[[str], bool] | None = None,
@@ -487,6 +490,9 @@ class CallRoom:
     # participants ---------------------------------------------------------------------
     def peer_of(self, user_id: str) -> Participant | None:
         return next((p for uid, p in self.participants.items() if uid != user_id), None)
+
+    def target_for(self, listener: Participant) -> str:
+        return listener.language
 
     async def connect(self, part: Participant, send: Send) -> None:
         existing = self.participants.get(part.user_id)
@@ -646,7 +652,7 @@ class CallRoom:
             utt.error = "Nobody is listening yet."
             await self.update(utt, "done")
             return
-        target = listener.language
+        target = self.target_for(listener)
         utt.target_lang = target
         if target.split("-")[0] == utt.source_lang.split("-")[0]:
             utt.translation = utt.original  # same language: no translation or synthetic voice needed
@@ -688,3 +694,69 @@ class CallRoom:
         utt.t_final = time.monotonic()
         await self.translate_and_dispatch(utt)
         return True
+
+
+class SoloTranslateRoom(CallRoom):
+    """Single-user live translation session (e.g. Chrome extension capturing a meeting tab).
+
+    Remote tab audio enters in source_language (or auto-detect) and translated subtitles/TTS
+    stream back directly to the same connected user in target_language.
+    """
+
+    register_echo = False
+
+    def __init__(
+        self,
+        session_id: str,
+        recognizer: SpeechRecognizer,
+        translator: Translator,
+        synthesizer_factory: Callable[[], SpeechSynthesizer],
+        target_language: str = "en-IN",
+        quota: Callable[[str], bool] | None = None,
+        meter: Meter | None = None,
+        tts_cache: TtsCache | None = None,
+        gate: bool = False,
+        idle_close_s: float = 0.0,
+    ) -> None:
+        super().__init__(
+            session_id,
+            recognizer,
+            translator,
+            synthesizer_factory,
+            quota=quota,
+            meter=meter,
+            tts_cache=tts_cache,
+            gate=gate,
+            idle_close_s=idle_close_s,
+        )
+        self.target_language = get_language(target_language).code
+
+    def peer_of(self, user_id: str) -> Participant | None:
+        return self.participants.get(user_id)
+
+    def target_for(self, listener: Participant) -> str:
+        return self.target_language
+
+    async def connect(self, part: Participant, send: Send) -> None:
+        part.joined_order = 0
+        part.connected = True
+        part.send = send
+        self.participants[part.user_id] = part
+        self.outboxes[part.user_id] = Outbox(send)
+        self.dispatchers[part.user_id] = PlaybackDispatcher(self, part)
+        pipe = SpeakerPipeline(self, part)
+        self.pipelines[part.user_id] = pipe
+        await self.send(part, {
+            "type": "joined",
+            "call_id": self.call_id,
+            "you": part.public(),
+            "target_language": self.target_language,
+        })
+        pipe.start()
+
+    async def disconnect(self, user_id: str, leaving: bool) -> None:
+        part = self.participants.pop(user_id, None)
+        if part is not None:
+            part.connected = False
+            part.send = None
+        await self.close()

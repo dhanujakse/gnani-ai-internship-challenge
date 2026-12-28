@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Sarvagyan - Live Call & Meeting Translator",
+  "description": "Real-time Indian language subtitles and translated voice for Google Meet, Zoom Web, Microsoft Teams Web, Zoho Meeting, JioMeet, Discord, and any browser tab.",
+  "version": "1.0.0",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Sarvagyan Live Translator",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://sarvagyan-server.onrender.com/*",
+    "http://localhost:8787/*",
+    "http://127.0.0.1:8787/*"
+  ]
+}
