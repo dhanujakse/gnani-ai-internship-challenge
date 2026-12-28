@@ -241,6 +241,11 @@ els.tabGuest.addEventListener("click", () => {
   showError("");
 });
 
+els.serverPill.addEventListener("click", () => {
+  const cfg = document.getElementById("serverConfig");
+  if (cfg) cfg.open = !cfg.open;
+});
+
 els.useCloudBtn.addEventListener("click", () => {
   els.serverUrlInput.value = DEFAULT_SERVER;
 });
@@ -252,6 +257,11 @@ els.useLocalBtn.addEventListener("click", () => {
 els.saveServerBtn.addEventListener("click", async () => {
   const val = els.serverUrlInput.value.trim().replace(/\/+$/, "");
   if (!val) return;
+  if (val !== serverUrl && session) {
+    session = null;
+    await chrome.storage.local.remove("sarvagyanSession");
+    renderAuthOrMain();
+  }
   serverUrl = val;
   await chrome.storage.local.set({ sarvagyanServerUrl: serverUrl });
   updateServerPill();

@@ -161,8 +161,10 @@ async function startCapture({ streamId, serverUrl, token, settings }) {
   ws.binaryType = "arraybuffer";
 
   let ttsRate = 16000;
+  let wsOpened = false;
 
   ws.onopen = () => {
+    wsOpened = true;
     ws.send(
       JSON.stringify({
         type: "hello",
@@ -201,15 +203,23 @@ async function startCapture({ streamId, serverUrl, token, settings }) {
   ws.onerror = () => {
     notify({
       type: "OFFSCREEN_EVENT",
-      event: { type: "error", scope: "ws", message: "Lost connection to Sarvagyan server." },
+      event: {
+        type: "error",
+        scope: "ws",
+        message: wsOpened
+          ? "Lost connection to Sarvagyan server."
+          : "Could not reach /v1/translate/ws on the server. Redeploy Render to the latest commit or use Local (:8787).",
+      },
     });
   };
 
   ws.onclose = (ev) => {
-    const msg =
-      ev.code === 4401
-        ? "Session expired. Please sign in again in the extension popup."
-        : ev.reason || "Translation stopped.";
+    let msg = ev.reason || "Translation stopped.";
+    if (ev.code === 4401) {
+      msg = "Session expired. Please sign in again in the extension popup.";
+    } else if (!wsOpened) {
+      msg = "Server rejected /v1/translate/ws (not deployed on Render yet). Deploy latest commit on Render or switch to Local (:8787).";
+    }
     cleanup(msg);
   };
 }
